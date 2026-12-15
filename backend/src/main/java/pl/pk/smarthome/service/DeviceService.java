@@ -32,6 +32,7 @@ public class DeviceService {
 	private final MqttCommandPublisher commandPublisher;
 	private final LiveUpdateService liveUpdateService;
 	private final ThermostatService thermostatService;
+	private final HeaterService heaterService;
 
 	public List<DeviceDto> getAll() {
 		return deviceRepository.findAll(Sort.by("code")).stream()
@@ -48,10 +49,15 @@ public class DeviceService {
 	// Stan w bazie zmienia dopiero potwierdzenie z huba (handleStateReport).
 	public void sendCommand(String code, DeviceState state) {
 		Device device = deviceRepository.findByCode(code).orElseThrow(() -> new DeviceNotFoundException(code));
-		if (device.getType() == DeviceType.HEATER && thermostatService.isEnabled()) {
-			throw new HeaterUnderThermostatControlException(code);
+		if (device.getType() == DeviceType.HEATER) {
+			if (thermostatService.isEnabled()) {
+				throw new HeaterUnderThermostatControlException(code);
+			}
+			// Przez HeaterService, żeby ręcznie włączona grzałka też miała heartbeat.
+			heaterService.request(state);
+		} else {
+			commandPublisher.publishCommand(code, new DeviceCommandMessage(state));
 		}
-		commandPublisher.publishCommand(code, new DeviceCommandMessage(state));
 		log.info("Komenda {}: {}", code, state);
 	}
 

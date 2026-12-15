@@ -2,8 +2,10 @@ package pl.pk.smarthome.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import pl.pk.smarthome.entity.DeviceState;
+import pl.pk.smarthome.mqtt.CommandDeliveryException;
 import pl.pk.smarthome.mqtt.MqttCommandPublisher;
 import pl.pk.smarthome.mqtt.message.DeviceCommandMessage;
 
@@ -29,6 +31,21 @@ public class HeaterService {
 
 	public synchronized DeviceState getDemand() {
 		return demand;
+	}
+
+	// Heartbeat dla fail-safe na Pi: grzałka gaśnie, jeśli heater/set nie przyjdzie przez HEATER_COMMAND_TIMEOUT_S.
+	// synchronized: OFF wysłany w trakcie odświeżania nie może zostać nadpisany starym ON.
+	@Scheduled(fixedDelayString = "${smarthome.heater.command-refresh-ms}")
+	public synchronized void refreshCommand() {
+		if (demand != DeviceState.ON) {
+			return;
+		}
+		try {
+			commandPublisher.publishCommand(DEVICE_CODE, new DeviceCommandMessage(DeviceState.ON));
+		} catch (CommandDeliveryException e) {
+			// Następna próba za command-refresh-ms; jeśli broker nie wróci, hub sam wyłączy grzałkę.
+			log.warn("Heartbeat grzałki nie wysłany: {}", e.getCause().getMessage());
+		}
 	}
 
 }

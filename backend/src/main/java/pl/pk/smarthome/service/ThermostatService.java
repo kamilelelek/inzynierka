@@ -5,7 +5,6 @@ import java.time.Instant;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import pl.pk.smarthome.dto.ThermostatSettingsDto;
 import pl.pk.smarthome.entity.DeviceState;
@@ -62,12 +61,6 @@ public class ThermostatService {
 		if (settings.isEnabled()) {
 			regulate(settings, temperature);
 		}
-	}
-
-	// Heartbeat dla fail-safe na Pi: grzałka gaśnie, jeśli komenda nie przyjdzie przez HEATER_COMMAND_TIMEOUT_S
-	@Scheduled(fixedDelayString = "${smarthome.heater.command-refresh-ms}")
-	public void refreshHeaterCommand() {
-		// TODO: jeśli grzałka ma być włączona, ponownie wysłać heater/set ON
 	}
 
 	// ON poniżej (zadana - h/2), OFF powyżej (zadana + h/2), pomiędzy bez zmian.
