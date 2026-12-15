@@ -161,4 +161,17 @@ class ThermostatServiceTest {
 		verify(publisher, never()).publishCommand(any(), any());
 	}
 
+	@Test
+	void failedOnIsRetriedOnNextReading() {
+		doThrow(new CommandDeliveryException(HeaterService.DEVICE_CODE, new RuntimeException("offline")))
+				.doNothing()
+				.when(publisher).publishCommand(HeaterService.DEVICE_CODE, ON);
+
+		service.onTemperature(21.0);
+		assertThat(heaterService.getDemand()).isEqualTo(DeviceState.OFF);
+
+		service.onTemperature(21.0);
+		assertThat(heaterService.getDemand()).isEqualTo(DeviceState.ON);
+	}
+
 }

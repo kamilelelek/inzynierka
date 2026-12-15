@@ -54,16 +54,38 @@ class HeaterServiceTest {
 	}
 
 	@Test
-	void failedRequestIsRetriedByHeartbeat() {
+	void failedOnIsNotKept() {
 		doThrow(new CommandDeliveryException(HeaterService.DEVICE_CODE, new RuntimeException("offline")))
 				.when(publisher).publishCommand(HeaterService.DEVICE_CODE, ON);
 
 		assertThatCode(() -> service.request(DeviceState.ON)).isInstanceOf(CommandDeliveryException.class);
-		assertThat(service.getDemand()).isEqualTo(DeviceState.ON);
 
-		// Heartbeat nie przerywa harmonogramu wyjątkiem i próbuje ponownie.
+		// Komenda odrzucona przez REST nie może włączyć grzałki później przez heartbeat.
+		assertThat(service.getDemand()).isEqualTo(DeviceState.OFF);
+	}
+
+	@Test
+	void failedOffStillStopsHeartbeat() {
+		service.request(DeviceState.ON);
+		doThrow(new CommandDeliveryException(HeaterService.DEVICE_CODE, new RuntimeException("offline")))
+				.when(publisher).publishCommand(any(), any());
+
+		assertThatCode(() -> service.request(DeviceState.OFF)).isInstanceOf(CommandDeliveryException.class);
+		clearInvocations(publisher);
+		service.refreshCommand();
+
+		assertThat(service.getDemand()).isEqualTo(DeviceState.OFF);
+		verify(publisher, never()).publishCommand(any(), any());
+	}
+
+	@Test
+	void heartbeatFailureDoesNotThrow() {
+		service.request(DeviceState.ON);
+		doThrow(new CommandDeliveryException(HeaterService.DEVICE_CODE, new RuntimeException("offline")))
+				.when(publisher).publishCommand(any(), any());
+
 		assertThatCode(service::refreshCommand).doesNotThrowAnyException();
-		verify(publisher, times(2)).publishCommand(HeaterService.DEVICE_CODE, ON);
+		assertThat(service.getDemand()).isEqualTo(DeviceState.ON);
 	}
 
 }

@@ -98,9 +98,8 @@ public class ThermostatService {
 		}
 	}
 
-	// Decyzja termostatu jest zapamiętana w HeaterService także wtedy, gdy wysyłka się nie uda:
-	// ON ponowi heartbeat, a przy OFF heartbeat milknie i hub wyłącza grzałkę po swoim limicie czasu.
-	// Dlatego brak brokera nie jest tu błędem (np. zapis nastaw nie kończy się 503).
+	// Brak brokera nie jest tu błędem (np. zapis nastaw nie kończy się 503): nieudane ON termostat ponowi
+	// przy następnym odczycie, a OFF obowiązuje od razu i hub wyłączy grzałkę po swoim limicie czasu.
 	private void requestHeater(DeviceState state) {
 		try {
 			heaterService.request(state);

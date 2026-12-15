@@ -24,9 +24,13 @@ public class HeaterService {
 	private DeviceState demand = DeviceState.OFF;
 
 	public synchronized void request(DeviceState state) {
-		// Zapamiętane przed wysłaniem: gdy wysyłka się nie uda, heartbeat ponowi ON.
-		demand = state;
+		// OFF obowiązuje od razu, nawet gdy wysyłka się nie uda: heartbeat milknie i hub sam wyłączy grzałkę.
+		if (state == DeviceState.OFF) {
+			demand = DeviceState.OFF;
+		}
 		commandPublisher.publishCommand(DEVICE_CODE, new DeviceCommandMessage(state));
+		// ON dopiero po wysłaniu: komenda odrzucona przez REST (503) nie włączy grzałki później przez heartbeat.
+		demand = state;
 	}
 
 	public synchronized DeviceState getDemand() {
