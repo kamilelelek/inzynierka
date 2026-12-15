@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.pk.smarthome.dto.DeviceDto;
@@ -33,11 +34,15 @@ public class DeviceService {
 	private final ThermostatService thermostatService;
 
 	public List<DeviceDto> getAll() {
-		throw new UnsupportedOperationException("TODO");
+		return deviceRepository.findAll(Sort.by("code")).stream()
+				.map(DeviceService::toDto)
+				.toList();
 	}
 
 	public DeviceDto getByCode(String code) {
-		throw new UnsupportedOperationException("TODO");
+		return deviceRepository.findByCode(code)
+				.map(DeviceService::toDto)
+				.orElseThrow(() -> new DeviceNotFoundException(code));
 	}
 
 	// Stan w bazie zmienia dopiero potwierdzenie z huba (handleStateReport).
