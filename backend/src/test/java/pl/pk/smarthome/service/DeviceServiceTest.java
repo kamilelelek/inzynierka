@@ -37,7 +37,7 @@ class DeviceServiceTest {
 		stateChangeRepository = mock(DeviceStateChangeRepository.class);
 		liveUpdateService = mock(LiveUpdateService.class);
 		service = new DeviceService(deviceRepository, stateChangeRepository, mock(MqttCommandPublisher.class),
-				liveUpdateService);
+				liveUpdateService, mock(ThermostatService.class));
 
 		led = new Device();
 		led.setCode("led");
