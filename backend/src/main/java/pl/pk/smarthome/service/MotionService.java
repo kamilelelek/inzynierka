@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import pl.pk.smarthome.dto.MotionEventDto;
 import pl.pk.smarthome.entity.MotionEvent;
@@ -27,8 +28,11 @@ public class MotionService {
 		liveUpdateService.publish(LiveUpdateService.MOTION, toDto(event));
 	}
 
+	// Najnowsze na początku
 	public List<MotionEventDto> getRecent(int limit) {
-		throw new UnsupportedOperationException("TODO");
+		return eventRepository.findByOrderByDetectedAtDesc(Limit.of(limit)).stream()
+				.map(MotionService::toDto)
+				.toList();
 	}
 
 	private static MotionEventDto toDto(MotionEvent event) {
