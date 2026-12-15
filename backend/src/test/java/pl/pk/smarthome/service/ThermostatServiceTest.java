@@ -1,9 +1,11 @@
 package pl.pk.smarthome.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,6 +22,7 @@ import pl.pk.smarthome.config.ThermostatProperties;
 import pl.pk.smarthome.dto.ThermostatSettingsDto;
 import pl.pk.smarthome.entity.DeviceState;
 import pl.pk.smarthome.entity.ThermostatSettings;
+import pl.pk.smarthome.mqtt.CommandDeliveryException;
 import pl.pk.smarthome.mqtt.MqttCommandPublisher;
 import pl.pk.smarthome.mqtt.message.DeviceCommandMessage;
 import pl.pk.smarthome.repository.ThermostatSettingsRepository;
@@ -134,6 +137,26 @@ class ThermostatServiceTest {
 
 		when(clock.instant()).thenReturn(START.plusSeconds(120));
 		service.updateSettings(new ThermostatSettingsDto(true, 22.0, 1.0));
+
+		verify(publisher, never()).publishCommand(any(), any());
+	}
+
+	@Test
+	void settingsAreSavedWhenBrokerIsOffline() {
+		service.onTemperature(21.0);
+		doThrow(new CommandDeliveryException(HeaterService.DEVICE_CODE, new RuntimeException("offline")))
+				.when(publisher).publishCommand(any(), any());
+
+		assertThatCode(() -> service.updateSettings(new ThermostatSettingsDto(false, 22.0, 1.0)))
+				.doesNotThrowAnyException();
+		assertThat(settings.isEnabled()).isFalse();
+		// Heartbeat nie podtrzyma już ON, więc hub wyłączy grzałkę sam.
+		assertThat(heaterService.getDemand()).isEqualTo(DeviceState.OFF);
+	}
+
+	@Test
+	void disablingIdleThermostatSendsNothing() {
+		service.updateSettings(new ThermostatSettingsDto(false, 22.0, 1.0));
 
 		verify(publisher, never()).publishCommand(any(), any());
 	}

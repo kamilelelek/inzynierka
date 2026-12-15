@@ -46,9 +46,9 @@ public class ThermostatService {
 		if (settings.isEnabled() && isReadingFresh()) {
 			// Nowe nastawy działają od razu, bez czekania na kolejny odczyt.
 			regulate(settings, lastTemperature);
-		} else if (wasEnabled && !settings.isEnabled()) {
+		} else if (wasEnabled && !settings.isEnabled() && heaterService.getDemand() == DeviceState.ON) {
 			// Po wyłączeniu termostatu grzałka nie zostaje włączona bez nadzoru.
-			heaterService.request(DeviceState.OFF);
+			requestHeater(DeviceState.OFF);
 		}
 		return toDto(settings);
 	}
@@ -74,12 +74,7 @@ public class ThermostatService {
 			return;
 		}
 		log.warn("Termostat: brak odczytu temperatury od {}, wyłączam grzałkę", lastReadingAt);
-		try {
-			heaterService.request(DeviceState.OFF);
-		} catch (CommandDeliveryException e) {
-			// Heartbeat już nie wyśle ON, więc hub i tak wyłączy grzałkę po swoim limicie czasu.
-			log.warn("Komenda OFF nie wysłana: {}", e.getCause().getMessage());
-		}
+		requestHeater(DeviceState.OFF);
 	}
 
 	private boolean isReadingFresh() {
@@ -99,7 +94,18 @@ public class ThermostatService {
 		}
 		if (target != current) {
 			log.info("Termostat: {} °C, grzałka {}", temperature, target);
-			heaterService.request(target);
+			requestHeater(target);
+		}
+	}
+
+	// Decyzja termostatu jest zapamiętana w HeaterService także wtedy, gdy wysyłka się nie uda:
+	// ON ponowi heartbeat, a przy OFF heartbeat milknie i hub wyłącza grzałkę po swoim limicie czasu.
+	// Dlatego brak brokera nie jest tu błędem (np. zapis nastaw nie kończy się 503).
+	private void requestHeater(DeviceState state) {
+		try {
+			heaterService.request(state);
+		} catch (CommandDeliveryException e) {
+			log.warn("Komenda grzałki {} nie wysłana: {}", state, e.getCause().getMessage());
 		}
 	}
 
