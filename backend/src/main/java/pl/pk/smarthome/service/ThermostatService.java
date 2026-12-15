@@ -5,10 +5,13 @@ import java.time.Instant;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import pl.pk.smarthome.config.ThermostatProperties;
 import pl.pk.smarthome.dto.ThermostatSettingsDto;
 import pl.pk.smarthome.entity.DeviceState;
 import pl.pk.smarthome.entity.ThermostatSettings;
+import pl.pk.smarthome.mqtt.CommandDeliveryException;
 import pl.pk.smarthome.repository.ThermostatSettingsRepository;
 
 // Regulacja dwustanowa z histerezą po stronie backendu; Pi tylko wykonuje komendy i pilnuje fail-safe.
@@ -19,6 +22,7 @@ public class ThermostatService {
 
 	private final ThermostatSettingsRepository settingsRepository;
 	private final HeaterService heaterService;
+	private final ThermostatProperties properties;
 	private final Clock clock;
 
 	private Double lastTemperature;
@@ -39,7 +43,7 @@ public class ThermostatService {
 		log.info("Termostat: {}, zadana {} °C, histereza {} °C", settings.isEnabled() ? "włączony" : "wyłączony",
 				settings.getTargetTemperature(), settings.getHysteresis());
 
-		if (settings.isEnabled() && lastTemperature != null) {
+		if (settings.isEnabled() && isReadingFresh()) {
 			// Nowe nastawy działają od razu, bez czekania na kolejny odczyt.
 			regulate(settings, lastTemperature);
 		} else if (wasEnabled && !settings.isEnabled()) {
@@ -61,6 +65,26 @@ public class ThermostatService {
 		if (settings.isEnabled()) {
 			regulate(settings, temperature);
 		}
+	}
+
+	// Bez świeżego odczytu regulator nie wie, czy grzać: grzałka OFF (niezależnie od fail-safe na Pi).
+	@Scheduled(fixedDelayString = "${smarthome.heater.command-refresh-ms}")
+	public synchronized void switchOffOnStaleReading() {
+		if (heaterService.getDemand() != DeviceState.ON || isReadingFresh() || !isEnabled()) {
+			return;
+		}
+		log.warn("Termostat: brak odczytu temperatury od {}, wyłączam grzałkę", lastReadingAt);
+		try {
+			heaterService.request(DeviceState.OFF);
+		} catch (CommandDeliveryException e) {
+			// Heartbeat już nie wyśle ON, więc hub i tak wyłączy grzałkę po swoim limicie czasu.
+			log.warn("Komenda OFF nie wysłana: {}", e.getCause().getMessage());
+		}
+	}
+
+	private boolean isReadingFresh() {
+		return lastReadingAt != null
+				&& !lastReadingAt.plus(properties.maxReadingAge()).isBefore(clock.instant());
 	}
 
 	// ON poniżej (zadana - h/2), OFF powyżej (zadana + h/2), pomiędzy bez zmian.
