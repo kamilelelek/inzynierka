@@ -24,6 +24,7 @@ public class ThermostatService {
 	private final HeaterService heaterService;
 	private final ThermostatProperties properties;
 	private final Clock clock;
+	private final LiveUpdateService liveUpdateService;
 
 	private Double lastTemperature;
 	private Instant lastReadingAt;
@@ -50,7 +51,9 @@ public class ThermostatService {
 			// Po wyłączeniu termostatu grzałka nie zostaje włączona bez nadzoru.
 			requestHeater(DeviceState.OFF);
 		}
-		return toDto(settings);
+		ThermostatSettingsDto result = toDto(settings);
+		liveUpdateService.publish(LiveUpdateService.THERMOSTAT, result);
+		return result;
 	}
 
 	// Włączony termostat ma wyłączność na sterowanie grzałką.

@@ -37,6 +37,7 @@ class ThermostatServiceTest {
 	private HeaterService heaterService;
 	private Clock clock;
 	private ThermostatSettings settings;
+	private LiveUpdateService liveUpdateService;
 	private ThermostatService service;
 
 	@BeforeEach
@@ -54,8 +55,9 @@ class ThermostatServiceTest {
 		ThermostatSettingsRepository repository = mock(ThermostatSettingsRepository.class);
 		when(repository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(settings));
 
+		liveUpdateService = mock(LiveUpdateService.class);
 		service = new ThermostatService(repository, heaterService,
-				new ThermostatProperties(Duration.ofSeconds(40)), clock);
+				new ThermostatProperties(Duration.ofSeconds(40)), clock, liveUpdateService);
 	}
 
 	@Test
@@ -172,6 +174,15 @@ class ThermostatServiceTest {
 
 		service.onTemperature(21.0);
 		assertThat(heaterService.getDemand()).isEqualTo(DeviceState.ON);
+	}
+
+	@Test
+	void savedSettingsArePushedToDashboard() {
+		ThermostatSettingsDto request = new ThermostatSettingsDto(true, 21.0, 0.5);
+
+		service.updateSettings(request);
+
+		verify(liveUpdateService).publish(LiveUpdateService.THERMOSTAT, request);
 	}
 
 }
