@@ -23,6 +23,4 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		registry.setApplicationDestinationPrefixes("/app");
 	}
 
-	// TODO: uwierzytelnianie JWT przy CONNECT (ChannelInterceptor)
-
 }
