@@ -1,6 +1,7 @@
 package pl.pk.smarthome.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -17,7 +18,10 @@ import org.junit.jupiter.api.Test;
 import pl.pk.smarthome.entity.Device;
 import pl.pk.smarthome.entity.DeviceState;
 import pl.pk.smarthome.entity.DeviceType;
+import pl.pk.smarthome.exception.DeviceNotFoundException;
+import pl.pk.smarthome.exception.HeaterUnderThermostatControlException;
 import pl.pk.smarthome.mqtt.MqttCommandPublisher;
+import pl.pk.smarthome.mqtt.message.DeviceCommandMessage;
 import pl.pk.smarthome.mqtt.message.DeviceStateMessage;
 import pl.pk.smarthome.repository.DeviceRepository;
 import pl.pk.smarthome.repository.DeviceStateChangeRepository;
@@ -28,6 +32,9 @@ class DeviceServiceTest {
 
 	private DeviceStateChangeRepository stateChangeRepository;
 	private LiveUpdateService liveUpdateService;
+	private MqttCommandPublisher commandPublisher;
+	private ThermostatService thermostatService;
+	private HeaterService heaterService;
 	private DeviceService service;
 	private Device led;
 
@@ -36,14 +43,23 @@ class DeviceServiceTest {
 		DeviceRepository deviceRepository = mock(DeviceRepository.class);
 		stateChangeRepository = mock(DeviceStateChangeRepository.class);
 		liveUpdateService = mock(LiveUpdateService.class);
-		service = new DeviceService(deviceRepository, stateChangeRepository, mock(MqttCommandPublisher.class),
-				liveUpdateService);
+		commandPublisher = mock(MqttCommandPublisher.class);
+		thermostatService = mock(ThermostatService.class);
+		heaterService = mock(HeaterService.class);
+		service = new DeviceService(deviceRepository, stateChangeRepository, commandPublisher, liveUpdateService,
+				thermostatService, heaterService);
 
 		led = new Device();
 		led.setCode("led");
 		led.setName("LED");
 		led.setType(DeviceType.LIGHT);
 		when(deviceRepository.findByCode("led")).thenReturn(Optional.of(led));
+
+		Device heater = new Device();
+		heater.setCode("heater");
+		heater.setName("Grzałka");
+		heater.setType(DeviceType.HEATER);
+		when(deviceRepository.findByCode("heater")).thenReturn(Optional.of(heater));
 		when(deviceRepository.findByCode("fan")).thenReturn(Optional.empty());
 	}
 
@@ -65,6 +81,40 @@ class DeviceServiceTest {
 
 		verify(stateChangeRepository, never()).save(any());
 		verify(liveUpdateService, never()).publish(any(), any());
+	}
+
+	@Test
+	void ledCommandGoesToHub() {
+		service.sendCommand("led", DeviceState.ON);
+
+		verify(commandPublisher).publishCommand("led", new DeviceCommandMessage(DeviceState.ON));
+	}
+
+	@Test
+	void unknownDeviceCommandIsRejected() {
+		assertThatThrownBy(() -> service.sendCommand("fan", DeviceState.ON))
+				.isInstanceOf(DeviceNotFoundException.class);
+		verify(commandPublisher, never()).publishCommand(any(), any());
+	}
+
+	@Test
+	void manualHeaterCommandRejectedWhileThermostatEnabled() {
+		when(thermostatService.isEnabled()).thenReturn(true);
+
+		assertThatThrownBy(() -> service.sendCommand("heater", DeviceState.ON))
+				.isInstanceOf(HeaterUnderThermostatControlException.class);
+		verify(heaterService, never()).request(any());
+	}
+
+	@Test
+	void manualHeaterCommandGoesThroughHeaterService() {
+		when(thermostatService.isEnabled()).thenReturn(false);
+
+		service.sendCommand("heater", DeviceState.ON);
+
+		// HeaterService zapamiętuje ON, żeby heartbeat podtrzymał grzałkę.
+		verify(heaterService).request(DeviceState.ON);
+		verify(commandPublisher, never()).publishCommand(any(), any());
 	}
 
 }

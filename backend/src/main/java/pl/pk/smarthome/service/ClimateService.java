@@ -8,6 +8,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import pl.pk.smarthome.dto.ClimateReadingDto;
 import pl.pk.smarthome.entity.ClimateReading;
+import pl.pk.smarthome.exception.InvalidTimeRangeException;
+import pl.pk.smarthome.exception.NoClimateReadingException;
 import pl.pk.smarthome.mqtt.message.ClimateTelemetryMessage;
 import pl.pk.smarthome.repository.ClimateReadingRepository;
 
@@ -38,11 +40,18 @@ public class ClimateService {
 	}
 
 	public ClimateReadingDto getLatest() {
-		throw new UnsupportedOperationException("TODO");
+		return readingRepository.findTopByOrderByMeasuredAtDesc()
+				.map(ClimateService::toDto)
+				.orElseThrow(NoClimateReadingException::new);
 	}
 
 	public List<ClimateReadingDto> getHistory(Instant from, Instant to) {
-		throw new UnsupportedOperationException("TODO");
+		if (from.isAfter(to)) {
+			throw new InvalidTimeRangeException(from, to);
+		}
+		return readingRepository.findByMeasuredAtBetweenOrderByMeasuredAtAsc(from, to).stream()
+				.map(ClimateService::toDto)
+				.toList();
 	}
 
 	private static ClimateReadingDto toDto(ClimateReading reading) {

@@ -6,13 +6,18 @@ import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.pk.smarthome.dto.DeviceDto;
 import pl.pk.smarthome.entity.Device;
 import pl.pk.smarthome.entity.DeviceState;
 import pl.pk.smarthome.entity.DeviceStateChange;
+import pl.pk.smarthome.entity.DeviceType;
+import pl.pk.smarthome.exception.DeviceNotFoundException;
+import pl.pk.smarthome.exception.HeaterUnderThermostatControlException;
 import pl.pk.smarthome.mqtt.MqttCommandPublisher;
+import pl.pk.smarthome.mqtt.message.DeviceCommandMessage;
 import pl.pk.smarthome.mqtt.message.DeviceStateMessage;
 import pl.pk.smarthome.repository.DeviceRepository;
 import pl.pk.smarthome.repository.DeviceStateChangeRepository;
@@ -26,18 +31,34 @@ public class DeviceService {
 	private final DeviceStateChangeRepository stateChangeRepository;
 	private final MqttCommandPublisher commandPublisher;
 	private final LiveUpdateService liveUpdateService;
+	private final ThermostatService thermostatService;
+	private final HeaterService heaterService;
 
 	public List<DeviceDto> getAll() {
-		throw new UnsupportedOperationException("TODO");
+		return deviceRepository.findAll(Sort.by("code")).stream()
+				.map(DeviceService::toDto)
+				.toList();
 	}
 
 	public DeviceDto getByCode(String code) {
-		throw new UnsupportedOperationException("TODO");
+		return deviceRepository.findByCode(code)
+				.map(DeviceService::toDto)
+				.orElseThrow(() -> new DeviceNotFoundException(code));
 	}
 
+	// Stan w bazie zmienia dopiero potwierdzenie z huba (handleStateReport).
 	public void sendCommand(String code, DeviceState state) {
-		// TODO: sprawdzić, czy urządzenie istnieje, i wysłać komendę przez MQTT.
-		//  Stan w bazie zmienia dopiero potwierdzenie z huba (handleStateReport).
+		Device device = deviceRepository.findByCode(code).orElseThrow(() -> new DeviceNotFoundException(code));
+		if (device.getType() == DeviceType.HEATER) {
+			if (thermostatService.isEnabled()) {
+				throw new HeaterUnderThermostatControlException(code);
+			}
+			// Przez HeaterService, żeby ręcznie włączona grzałka też miała heartbeat.
+			heaterService.request(state);
+		} else {
+			commandPublisher.publishCommand(code, new DeviceCommandMessage(state));
+		}
+		log.info("Komenda {}: {}", code, state);
 	}
 
 	// Hub publikuje stan po każdej komendzie i po każdym połączeniu z brokerem, także bez zmiany,
